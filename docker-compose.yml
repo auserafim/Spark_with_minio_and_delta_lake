@@ -1,0 +1,42 @@
+services:
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["minio-data:/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+  mc:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      minio: {condition: service_healthy}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: ["./data:/data:ro", "./scripts:/scripts:ro"]
+    entrypoint: ["/bin/sh", "/scripts/init_minio.sh"]
+  spark:
+    build: {context: ., dockerfile: Dockerfile.spark}
+    depends_on:
+      minio: {condition: service_healthy}
+      mc: {condition: service_completed_successfully}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      PYTHONUNBUFFERED: "1"
+    volumes: ["./src:/app/src:ro", "./tests:/app/tests:ro", "./data:/app/data:ro", "./conf:/opt/spark/conf:ro"]
+    working_dir: /app
+    command: ["tail", "-f", "/dev/null"]
+    healthcheck:
+      test: ["CMD-SHELL", "test -x /opt/spark/bin/spark-submit"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  minio-data:
